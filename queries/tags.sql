@@ -35,11 +35,16 @@ GROUP BY tags.id
 ORDER BY tags.name;
 
 -- Rename keeps the slug: Tag#generate_slug only fills blank slugs.
--- name: UpdateTagName :exec
-UPDATE tags SET name = ?, updated_at = ? WHERE id = ?;
+-- lock_version mirrors the articles optimistic locking: it increments on
+-- every rename, and lock_version_check -1 means unconditional while a
+-- non-negative value folds the API If-Match check into this statement
+-- (0 rows affected then means a concurrent writer won).
+-- name: UpdateTagName :execrows
+UPDATE tags SET name = :name, updated_at = :updated_at, lock_version = lock_version + 1
+WHERE id = :id AND (CAST(:lock_version_check AS INTEGER) < 0 OR lock_version = CAST(:lock_version_check AS INTEGER));
 
--- name: DeleteTag :exec
-DELETE FROM tags WHERE id = ?;
+-- name: DeleteTag :execrows
+DELETE FROM tags WHERE id = :id AND (CAST(:lock_version_check AS INTEGER) < 0 OR lock_version = CAST(:lock_version_check AS INTEGER));
 
 -- name: DeleteArticleTagsByTagID :exec
 DELETE FROM article_tags WHERE tag_id = ?;
@@ -48,5 +53,9 @@ DELETE FROM article_tags WHERE tag_id = ?;
 DELETE FROM subscriber_tags WHERE tag_id = ?;
 
 -- Tag#touch_articles: busts the render cache keyed on article id+updated_at.
+-- The lock_version bump keeps the API ETag honest: a rename changes the
+-- article's tags list, so its version must move even though no article
+-- column is edited.
 -- name: TouchArticlesByTagID :exec
-UPDATE articles SET updated_at = ? WHERE id IN (SELECT article_id FROM article_tags WHERE tag_id = ?);
+UPDATE articles SET updated_at = ?, lock_version = lock_version + 1
+WHERE id IN (SELECT article_id FROM article_tags WHERE tag_id = ?);

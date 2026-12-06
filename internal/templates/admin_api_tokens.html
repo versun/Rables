@@ -1,0 +1,77 @@
+{{define "title"}}API Tokens|Admin{{end}}
+{{define "content"}}
+<div class="page-head">
+  <h1 class="page-title">API Tokens</h1>
+</div>
+
+{{if .CreatedToken}}
+<div class="card token-created-card">
+  <h2>Token created: {{.CreatedName}}</h2>
+  <p><strong>Copy it now.</strong> For security, this is the only time the full token is shown.</p>
+  <pre class="detail-pre">{{.CreatedToken}}</pre>
+  <p><small>Use it as <code>Authorization: Bearer {{.CreatedToken}}</code>. The agent API is available at <code>/api/v1</code>.</small></p>
+</div>
+{{end}}
+
+{{if .Error}}
+<div class="form-errors"><ul><li>{{.Error}}</li></ul></div>
+{{end}}
+
+<div class="card">
+  <h2>New token</h2>
+  <form method="post" action="/admin/api_tokens">
+    <div class="form-grid form-grid-3">
+      <div class="field">
+        <label for="name">Name</label>
+        <input type="text" id="name" name="name" required placeholder="Claude writing assistant" value="{{.Name}}">
+      </div>
+      <div class="field">
+        <label for="scope">Scope</label>
+        <select id="scope" name="scope">
+          <option value="read" {{if eq .Scope "read"}}selected{{end}}>read — read-only</option>
+          <option value="write" {{if eq .Scope "write"}}selected{{end}}>write — write and publish</option>
+          <option value="full" {{if eq .Scope "full"}}selected{{end}}>full — external/irreversible effects</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="expires_at">Expires at (optional)</label>
+        <input type="datetime-local" id="expires_at" name="expires_at" value="{{.ExpiresAt}}">
+      </div>
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary">Create token</button>
+    </div>
+  </form>
+</div>
+
+<div class="table-card">
+  <table class="table">
+    <thead>
+      <tr><th>Name</th><th>Token</th><th>Scope</th><th>Last used</th><th>Expires</th><th>Created</th><th class="row-actions">Actions</th></tr>
+    </thead>
+    <tbody>
+      {{range .Tokens}}
+      <tr>
+        <td>{{.Name}}{{if .Revoked}} <span class="badge">revoked</span>{{end}}</td>
+        <td><code>{{.Prefix}}…</code></td>
+        <td><code>{{.Scope}}</code></td>
+        <td><small class="text-muted">{{if .LastUsed}}{{.LastUsed}}{{else}}never{{end}}</small></td>
+        <td><small class="text-muted">{{if .Expires}}{{.Expires}}{{else}}never{{end}}</small></td>
+        <td><small class="text-muted">{{.Created}}</small></td>
+        <td class="row-actions">
+          {{if not .Revoked}}
+          <form method="post" action="/admin/api_tokens/{{.ID}}/revoke" onsubmit="return confirm('Revoke this API token? Agents using it will lose access immediately.')">
+            <button type="submit" class="row-btn is-danger">Revoke</button>
+          </form>
+          {{else}}
+          <small class="text-muted">{{.RevokedText}}</small>
+          {{end}}
+        </td>
+      </tr>
+      {{else}}
+      <tr><td colspan="7" class="empty">No API tokens yet.</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}

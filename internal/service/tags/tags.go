@@ -84,35 +84,45 @@ func Create(ctx context.Context, q *query.Queries, name string) (query.Tag, erro
 // rename and the bump of every tagged article's updated_at (the render-cache
 // key, spec §4.4) commit in one transaction. The slug is kept, because
 // Tag#generate_slug only fills blank slugs. Touching happens only when the
-// name actually changed (saved_change_to_name?).
-func Rename(ctx context.Context, db *sql.DB, id int64, name string) error {
+// name actually changed (saved_change_to_name?). ifMatchVersion is the
+// optimistic-locking guard: non-nil makes the rename conditional on the tag
+// still being at that lock version, surfacing a concurrent writer as
+// domain.ErrLockConflict.
+func Rename(ctx context.Context, db *sql.DB, id int64, name string, ifMatchVersion *int64) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return ErrNameBlank
 	}
-	q := query.New(db)
-	tag, err := q.GetTagByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	if clash, err := q.GetTagByLowerName(ctx, name); err == nil && clash.ID != id {
-		return ErrNameTaken
-	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	qtx := q.WithTx(tx)
+	qtx := query.New(tx)
+
+	tag, err := qtx.GetTagByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if clash, err := qtx.GetTagByLowerName(ctx, name); err == nil && clash.ID != id {
+		return ErrNameTaken
+	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+
 	now := time.Now().Unix()
-	if err := qtx.UpdateTagName(ctx, query.UpdateTagNameParams{Name: name, UpdatedAt: now, ID: id}); err != nil {
+	affected, err := qtx.UpdateTagName(ctx, query.UpdateTagNameParams{Name: name, UpdatedAt: now, ID: id, LockVersionCheck: domain.LockVersionCheck(ifMatchVersion)})
+	if err != nil {
 		if isUniqueViolation(err) {
 			return ErrNameTaken
 		}
 		return err
+	}
+	if affected == 0 {
+		if ifMatchVersion != nil {
+			return domain.ErrLockConflict
+		}
+		return sql.ErrNoRows
 	}
 	if tag.Name != name {
 		if err := qtx.TouchArticlesByTagID(ctx, query.TouchArticlesByTagIDParams{UpdatedAt: now, TagID: id}); err != nil {
@@ -125,25 +135,36 @@ func Rename(ctx context.Context, db *sql.DB, id int64, name string) error {
 // Destroy ports tag.destroy with dependent: :destroy on the join tables:
 // article_tags and subscriber_tags rows go first, then the tag, all in one
 // transaction. A missing tag reports sql.ErrNoRows, like Tag.find.
-func Destroy(ctx context.Context, db *sql.DB, id int64) error {
-	q := query.New(db)
-	if _, err := q.GetTagByID(ctx, id); err != nil {
-		return err
-	}
+// ifMatchVersion is the optimistic-locking guard: non-nil makes the delete
+// conditional on the tag still being at that lock version — a concurrent
+// writer since the caller's read surfaces as domain.ErrLockConflict and the
+// dependent-row deletes roll back with it.
+func Destroy(ctx context.Context, db *sql.DB, id int64, ifMatchVersion *int64) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	qtx := q.WithTx(tx)
+	qtx := query.New(tx)
+
+	if _, err := qtx.GetTagByID(ctx, id); err != nil {
+		return err
+	}
 	if err := qtx.DeleteArticleTagsByTagID(ctx, id); err != nil {
 		return err
 	}
 	if err := qtx.DeleteSubscriberTagsByTagID(ctx, id); err != nil {
 		return err
 	}
-	if err := qtx.DeleteTag(ctx, id); err != nil {
+	affected, err := qtx.DeleteTag(ctx, query.DeleteTagParams{ID: id, LockVersionCheck: domain.LockVersionCheck(ifMatchVersion)})
+	if err != nil {
 		return err
+	}
+	if affected == 0 {
+		if ifMatchVersion != nil {
+			return domain.ErrLockConflict
+		}
+		return sql.ErrNoRows
 	}
 	return tx.Commit()
 }

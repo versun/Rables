@@ -57,7 +57,8 @@ SET status = ?1,
     scheduled_at = NULL,
     scheduled_crosspost_platforms = '[]',
     scheduled_send_newsletter = 0,
-    updated_at = ?3
+    updated_at = ?3,
+    lock_version = lock_version + 1
 WHERE id = ?4 AND status = ?5
 `
 

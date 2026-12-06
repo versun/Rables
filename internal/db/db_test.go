@@ -40,6 +40,8 @@ var wantTables = []string{
 	"static_files",
 	"job_runs",
 	"kv",
+	"api_tokens",
+	"api_idempotency_keys",
 }
 
 func open(t *testing.T) *sql.DB {
@@ -192,8 +194,8 @@ func TestMigrationsValidate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CollectMigrations: %v", err)
 	}
-	if got := len(migs); got != 9 {
-		t.Fatalf("collected %d migrations, want 9", got)
+	if got := len(migs); got != 11 {
+		t.Fatalf("collected %d migrations, want 11", got)
 	}
 
 	db := open(t)

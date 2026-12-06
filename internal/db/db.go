@@ -34,7 +34,13 @@ func Open(dataDir string) (*sql.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve database path: %w", err)
 	}
-	dsn := (&url.URL{Scheme: "file", Path: abs, RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)"}).String()
+	// _txlock=immediate starts every transaction with BEGIN IMMEDIATE: the
+	// write lock is taken up front, so a transaction never reads a snapshot
+	// that another writer invalidates before the first write (SQLITE_BUSY_SNAPSHOT).
+	// That is what lets the API's lock-checked UPDATEs surface as clean
+	// 0-rows-affected conflicts (409) instead of "database is locked" 500s;
+	// it is also the transaction mode Rails uses on SQLite.
+	dsn := (&url.URL{Scheme: "file", Path: abs, RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_txlock=immediate"}).String()
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)

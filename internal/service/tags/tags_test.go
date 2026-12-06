@@ -181,7 +181,7 @@ func TestRenameBumpsArticles(t *testing.T) {
 	linkTag(t, database, tagged, tag.ID)
 	linkTag(t, database, untouched, other.ID)
 
-	if err := Rename(ctx, database, tag.ID, "Golang"); err != nil {
+	if err := Rename(ctx, database, tag.ID, "Golang", nil); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
 	if got := articleUpdatedAt(t, database, tagged); got <= old {
@@ -200,7 +200,7 @@ func TestRenameBumpsArticles(t *testing.T) {
 
 	// Saving without changing the name leaves the articles alone.
 	resetArticleUpdatedAt(t, database, tagged, old)
-	if err := Rename(ctx, database, tag.ID, "Golang"); err != nil {
+	if err := Rename(ctx, database, tag.ID, "Golang", nil); err != nil {
 		t.Fatalf("no-change rename: %v", err)
 	}
 	if got := articleUpdatedAt(t, database, tagged); got != old {
@@ -232,14 +232,14 @@ func TestRenameValidation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := Rename(ctx, database, tt.id, tt.in); !errors.Is(err, tt.want) {
+			if err := Rename(ctx, database, tt.id, tt.in, nil); !errors.Is(err, tt.want) {
 				t.Errorf("rename error = %v, want %v", err, tt.want)
 			}
 		})
 	}
 	// Renaming to the same name with different case is allowed (uniqueness
 	// excludes the record itself).
-	if err := Rename(ctx, database, tag.ID, "gO"); err != nil {
+	if err := Rename(ctx, database, tag.ID, "gO", nil); err != nil {
 		t.Errorf("same-tag case change: %v", err)
 	}
 }
@@ -259,7 +259,7 @@ func TestDestroy(t *testing.T) {
 	subscriber := insertSubscriber(t, database, "a@example.com")
 	linkSubscriberTag(t, database, subscriber, tag.ID)
 
-	if err := Destroy(ctx, database, tag.ID); err != nil {
+	if err := Destroy(ctx, database, tag.ID, nil); err != nil {
 		t.Fatalf("destroy: %v", err)
 	}
 	if _, err := q.GetTagByID(ctx, tag.ID); !errors.Is(err, sql.ErrNoRows) {
@@ -277,7 +277,7 @@ func TestDestroy(t *testing.T) {
 	if _, err := q.GetArticleByID(ctx, article); err != nil {
 		t.Errorf("article was destroyed with the tag: %v", err)
 	}
-	if err := Destroy(ctx, database, tag.ID); !errors.Is(err, sql.ErrNoRows) {
+	if err := Destroy(ctx, database, tag.ID, nil); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("second destroy error = %v, want sql.ErrNoRows", err)
 	}
 }

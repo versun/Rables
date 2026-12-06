@@ -341,7 +341,7 @@ func TestDestroyPurgesAttachments(t *testing.T) {
 	variantBlob := writeBlob(t, variantKey)
 	attach(t, ownID, articleA)
 
-	if err := Destroy(ctx, database, articleA, dataDir); err != nil {
+	if err := Destroy(ctx, database, articleA, dataDir, nil); err != nil {
 		t.Fatalf("destroy A: %v", err)
 	}
 
@@ -373,7 +373,7 @@ func TestDestroyPurgesAttachments(t *testing.T) {
 	}
 
 	// Destroying B drops the last reference: the shared file goes too.
-	if err := Destroy(ctx, database, articleB, dataDir); err != nil {
+	if err := Destroy(ctx, database, articleB, dataDir, nil); err != nil {
 		t.Fatalf("destroy B: %v", err)
 	}
 	if n := countRows(t, `SELECT COUNT(*) FROM files WHERE id = ?`, sharedID); n != 0 {
@@ -434,7 +434,7 @@ func TestDestroyKeepsStaticFileReferencedFile(t *testing.T) {
 		t.Fatalf("create static file: %v", err)
 	}
 
-	if err := Destroy(ctx, database, article.ID, dataDir); err != nil {
+	if err := Destroy(ctx, database, article.ID, dataDir, nil); err != nil {
 		t.Fatalf("destroy: %v", err)
 	}
 
@@ -512,7 +512,7 @@ func TestDestroyKeepsContentReferencedFile(t *testing.T) {
 		t.Fatalf("attach: %v", err)
 	}
 
-	if err := Destroy(ctx, database, articleA.ID, dataDir); err != nil {
+	if err := Destroy(ctx, database, articleA.ID, dataDir, nil); err != nil {
 		t.Fatalf("destroy A: %v", err)
 	}
 

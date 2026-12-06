@@ -147,7 +147,7 @@ func (q *Queries) GetCommentByID(ctx context.Context, id int64) (Comment, error)
 }
 
 const getCommentableArticleByID = `-- name: GetCommentableArticleByID :one
-SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown FROM articles WHERE id = ?
+SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown, lock_version FROM articles WHERE id = ?
 `
 
 func (q *Queries) GetCommentableArticleByID(ctx context.Context, id int64) (Article, error) {
@@ -175,13 +175,14 @@ func (q *Queries) GetCommentableArticleByID(ctx context.Context, id int64) (Arti
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ContentMarkdown,
+		&i.LockVersion,
 	)
 	return i, err
 }
 
 const getCommentableArticleBySlug = `-- name: GetCommentableArticleBySlug :one
 
-SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown FROM articles WHERE slug = ?
+SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown, lock_version FROM articles WHERE slug = ?
 `
 
 // Comment chain (plan section 4.5). Commentable lookups are duplicated here under
@@ -212,6 +213,7 @@ func (q *Queries) GetCommentableArticleBySlug(ctx context.Context, slug sql.Null
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ContentMarkdown,
+		&i.LockVersion,
 	)
 	return i, err
 }

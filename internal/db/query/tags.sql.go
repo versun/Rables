@@ -28,7 +28,7 @@ func (q *Queries) CountTagsBySlug(ctx context.Context, arg CountTagsBySlugParams
 }
 
 const createTag = `-- name: CreateTag :one
-INSERT INTO tags (name, slug, created_at, updated_at) VALUES (?, ?, ?, ?) RETURNING id, name, slug, created_at, updated_at
+INSERT INTO tags (name, slug, created_at, updated_at) VALUES (?, ?, ?, ?) RETURNING id, name, slug, created_at, updated_at, lock_version
 `
 
 type CreateTagParams struct {
@@ -52,6 +52,7 @@ func (q *Queries) CreateTag(ctx context.Context, arg CreateTagParams) (Tag, erro
 		&i.Slug,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LockVersion,
 	)
 	return i, err
 }
@@ -74,17 +75,25 @@ func (q *Queries) DeleteSubscriberTagsByTagID(ctx context.Context, tagID int64) 
 	return err
 }
 
-const deleteTag = `-- name: DeleteTag :exec
-DELETE FROM tags WHERE id = ?
+const deleteTag = `-- name: DeleteTag :execrows
+DELETE FROM tags WHERE id = ?1 AND (CAST(?2 AS INTEGER) < 0 OR lock_version = CAST(?2 AS INTEGER))
 `
 
-func (q *Queries) DeleteTag(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteTag, id)
-	return err
+type DeleteTagParams struct {
+	ID               int64
+	LockVersionCheck int64
+}
+
+func (q *Queries) DeleteTag(ctx context.Context, arg DeleteTagParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteTag, arg.ID, arg.LockVersionCheck)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const getTagByID = `-- name: GetTagByID :one
-SELECT id, name, slug, created_at, updated_at FROM tags WHERE id = ?
+SELECT id, name, slug, created_at, updated_at, lock_version FROM tags WHERE id = ?
 `
 
 func (q *Queries) GetTagByID(ctx context.Context, id int64) (Tag, error) {
@@ -96,12 +105,13 @@ func (q *Queries) GetTagByID(ctx context.Context, id int64) (Tag, error) {
 		&i.Slug,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LockVersion,
 	)
 	return i, err
 }
 
 const getTagByLowerName = `-- name: GetTagByLowerName :one
-SELECT id, name, slug, created_at, updated_at FROM tags WHERE LOWER(name) = LOWER(?)
+SELECT id, name, slug, created_at, updated_at, lock_version FROM tags WHERE LOWER(name) = LOWER(?)
 `
 
 // Case-insensitive lookup mirroring Tag.find_or_create_by_names'
@@ -116,6 +126,7 @@ func (q *Queries) GetTagByLowerName(ctx context.Context, lower string) (Tag, err
 		&i.Slug,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LockVersion,
 	)
 	return i, err
 }
@@ -151,7 +162,7 @@ func (q *Queries) InsertTagIfAbsent(ctx context.Context, arg InsertTagIfAbsentPa
 }
 
 const listTagsWithArticleCount = `-- name: ListTagsWithArticleCount :many
-SELECT tags.id, tags.name, tags.slug, tags.created_at, tags.updated_at, COUNT(articles.id) AS articles_total
+SELECT tags.id, tags.name, tags.slug, tags.created_at, tags.updated_at, tags.lock_version, COUNT(articles.id) AS articles_total
 FROM tags
 LEFT JOIN article_tags ON article_tags.tag_id = tags.id
 LEFT JOIN articles ON articles.id = article_tags.article_id
@@ -165,6 +176,7 @@ type ListTagsWithArticleCountRow struct {
 	Slug          string
 	CreatedAt     int64
 	UpdatedAt     int64
+	LockVersion   int64
 	ArticlesTotal int64
 }
 
@@ -184,6 +196,7 @@ func (q *Queries) ListTagsWithArticleCount(ctx context.Context) ([]ListTagsWithA
 			&i.Slug,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.LockVersion,
 			&i.ArticlesTotal,
 		); err != nil {
 			return nil, err
@@ -200,7 +213,8 @@ func (q *Queries) ListTagsWithArticleCount(ctx context.Context) ([]ListTagsWithA
 }
 
 const touchArticlesByTagID = `-- name: TouchArticlesByTagID :exec
-UPDATE articles SET updated_at = ? WHERE id IN (SELECT article_id FROM article_tags WHERE tag_id = ?)
+UPDATE articles SET updated_at = ?, lock_version = lock_version + 1
+WHERE id IN (SELECT article_id FROM article_tags WHERE tag_id = ?)
 `
 
 type TouchArticlesByTagIDParams struct {
@@ -209,23 +223,40 @@ type TouchArticlesByTagIDParams struct {
 }
 
 // Tag#touch_articles: busts the render cache keyed on article id+updated_at.
+// The lock_version bump keeps the API ETag honest: a rename changes the
+// article's tags list, so its version must move even though no article
+// column is edited.
 func (q *Queries) TouchArticlesByTagID(ctx context.Context, arg TouchArticlesByTagIDParams) error {
 	_, err := q.db.ExecContext(ctx, touchArticlesByTagID, arg.UpdatedAt, arg.TagID)
 	return err
 }
 
-const updateTagName = `-- name: UpdateTagName :exec
-UPDATE tags SET name = ?, updated_at = ? WHERE id = ?
+const updateTagName = `-- name: UpdateTagName :execrows
+UPDATE tags SET name = ?1, updated_at = ?2, lock_version = lock_version + 1
+WHERE id = ?3 AND (CAST(?4 AS INTEGER) < 0 OR lock_version = CAST(?4 AS INTEGER))
 `
 
 type UpdateTagNameParams struct {
-	Name      string
-	UpdatedAt int64
-	ID        int64
+	Name             string
+	UpdatedAt        int64
+	ID               int64
+	LockVersionCheck int64
 }
 
 // Rename keeps the slug: Tag#generate_slug only fills blank slugs.
-func (q *Queries) UpdateTagName(ctx context.Context, arg UpdateTagNameParams) error {
-	_, err := q.db.ExecContext(ctx, updateTagName, arg.Name, arg.UpdatedAt, arg.ID)
-	return err
+// lock_version mirrors the articles optimistic locking: it increments on
+// every rename, and lock_version_check -1 means unconditional while a
+// non-negative value folds the API If-Match check into this statement
+// (0 rows affected then means a concurrent writer won).
+func (q *Queries) UpdateTagName(ctx context.Context, arg UpdateTagNameParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateTagName,
+		arg.Name,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.LockVersionCheck,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

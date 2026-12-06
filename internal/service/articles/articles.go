@@ -93,6 +93,12 @@ type SaveParams struct {
 	ArchiveProvided    bool
 	HasExistingArchive bool
 	Now                time.Time // zero => time.Now
+	// IfMatchVersion is the optimistic-locking version the caller read the
+	// article at (the API's If-Match ETag). nil means unconditional; when set,
+	// the UPDATE is conditional on the row still being at that version — the
+	// check and the write are one atomic statement, so a concurrent writer
+	// surfaces as ErrLockConflict instead of silently overwriting.
+	IfMatchVersion *int64
 }
 
 // ParseStatus maps the form status string to the domain enum; ok is false
@@ -150,7 +156,33 @@ func ParseScheduledPlatforms(raw string) []string {
 // when they are non-empty nothing was written. All writes and job enqueues
 // commit in one transaction, like the Rails save wrapped around after_save.
 func Save(ctx context.Context, db *sql.DB, existing *query.Article, p SaveParams) (query.Article, []string, error) {
-	q := query.New(db)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return query.Article{}, nil, err
+	}
+	defer tx.Rollback()
+	article, validationErrs, err := saveInTx(ctx, query.New(tx), existing, p)
+	if err != nil || len(validationErrs) > 0 {
+		return article, validationErrs, err
+	}
+	if err := tx.Commit(); err != nil {
+		return query.Article{}, nil, err
+	}
+	return article, nil, nil
+}
+
+// SaveInTx is Save inside a caller-controlled transaction. It is primarily
+// for API dry runs: the caller can exercise every validation and write path,
+// then roll the transaction back so nothing persists. Callers that commit are
+// responsible for doing so exactly once.
+func SaveInTx(ctx context.Context, tx *sql.Tx, existing *query.Article, p SaveParams) (query.Article, []string, error) {
+	return saveInTx(ctx, query.New(tx), existing, p)
+}
+
+// saveInTx implements Save against qtx, whose caller owns the transaction
+// boundary. Validation reads go through the same transaction so a dry run
+// sees exactly what the committing save would see.
+func saveInTx(ctx context.Context, qtx *query.Queries, existing *query.Article, p SaveParams) (query.Article, []string, error) {
 	now := p.Now
 	if now.IsZero() {
 		now = time.Now()
@@ -162,7 +194,7 @@ func Save(ctx context.Context, db *sql.DB, existing *query.Article, p SaveParams
 		excludeID = existing.ID
 	}
 	exists := func(candidate string) bool {
-		n, err := q.CountAdminArticlesBySlug(ctx, query.CountAdminArticlesBySlugParams{
+		n, err := qtx.CountAdminArticlesBySlug(ctx, query.CountAdminArticlesBySlugParams{
 			Slug: sql.NullString{String: candidate, Valid: true},
 			ID:   excludeID,
 		})
@@ -274,12 +306,6 @@ func Save(ctx context.Context, db *sql.DB, existing *query.Article, p SaveParams
 		comment = 1
 	}
 
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return query.Article{}, nil, err
-	}
-	defer tx.Rollback()
-	qtx := q.WithTx(tx)
 	nowUnix := now.Unix()
 
 	// Markdown source is kept only while the article is markdown; switching
@@ -312,6 +338,7 @@ func Save(ctx context.Context, db *sql.DB, existing *query.Article, p SaveParams
 		UpdatedAt:                   nowUnix,
 	}
 	var article query.Article
+	var err error
 	if existing == nil {
 		article, err = qtx.CreateArticle(ctx, columns)
 	} else {
@@ -337,9 +364,21 @@ func Save(ctx context.Context, db *sql.DB, existing *query.Article, p SaveParams
 			CreatedAt:                   columns.CreatedAt,
 			UpdatedAt:                   columns.UpdatedAt,
 			ID:                          existing.ID,
+			LockVersionCheck:            domain.LockVersionCheck(p.IfMatchVersion),
 		})
 	}
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) && existing != nil && p.IfMatchVersion != nil {
+			// Still inside the immediate write transaction: distinguish a
+			// concurrent delete (sql.ErrNoRows) from a lock_version bump
+			// (ErrLockConflict) without a racy follow-up lookup in the handler.
+			if _, lookErr := qtx.GetAdminArticleByID(ctx, existing.ID); errors.Is(lookErr, sql.ErrNoRows) {
+				return query.Article{}, nil, sql.ErrNoRows
+			} else if lookErr != nil {
+				return query.Article{}, nil, lookErr
+			}
+			return query.Article{}, nil, domain.ErrLockConflict
+		}
 		if isUniqueViolation(err) {
 			// Lost a slug race; report it like the uniqueness validation.
 			return query.Article{}, []string{"Slug has already been taken"}, nil
@@ -399,10 +438,22 @@ func Save(ctx context.Context, db *sql.DB, existing *query.Article, p SaveParams
 		}
 	}
 
-	if err := tx.Commit(); err != nil {
-		return query.Article{}, nil, err
-	}
 	return article, nil, nil
+}
+
+// TransitionEffects optionally overrides the publish-time side effects used
+// by TransitionStatusWithEffects. Override false keeps the model behavior:
+// publishing a scheduled article restores its stored crosspost/newsletter
+// snapshot. Override true uses exactly Crosspost and SendNewsletter, which the
+// JSON API needs when the caller explicitly selects distribution channels.
+type TransitionEffects struct {
+	Crosspost      map[string]bool
+	SendNewsletter bool
+	Override       bool
+	// IfMatchVersion mirrors SaveParams.IfMatchVersion: a non-nil value makes
+	// the status UPDATE conditional on the row still being at that lock
+	// version, surfacing a concurrent writer as ErrLockConflict.
+	IfMatchVersion *int64
 }
 
 // TransitionStatus ports the status-only updates behind the publish /
@@ -411,8 +462,20 @@ func Save(ctx context.Context, db *sql.DB, existing *query.Article, p SaveParams
 // and publishing a scheduled article restores the snapshot selections so
 // handle_crosspost / handle_newsletter fire for them.
 func TransitionStatus(ctx context.Context, db *sql.DB, id int64, target domain.Status, now time.Time) (query.Article, error) {
-	q := query.New(db)
-	existing, err := q.GetAdminArticleByID(ctx, id)
+	return TransitionStatusWithEffects(ctx, db, id, target, now, TransitionEffects{})
+}
+
+// TransitionStatusWithEffects is TransitionStatus with an explicit
+// publish-effects override for API callers.
+func TransitionStatusWithEffects(ctx context.Context, db *sql.DB, id int64, target domain.Status, now time.Time, effects TransitionEffects) (query.Article, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return query.Article{}, err
+	}
+	defer tx.Rollback()
+	qtx := query.New(tx)
+
+	existing, err := qtx.GetAdminArticleByID(ctx, id)
 	if err != nil {
 		return query.Article{}, err
 	}
@@ -420,19 +483,17 @@ func TransitionStatus(ctx context.Context, db *sql.DB, id int64, target domain.S
 
 	crosspost := map[string]bool{}
 	sendNewsletter := false
-	if target == domain.StatusPublish && domain.Status(existing.Status) == domain.StatusSchedule {
-		for _, platform := range ParseScheduledPlatforms(existing.ScheduledCrosspostPlatforms) {
-			crosspost[platform] = true
+	if target == domain.StatusPublish {
+		if effects.Override {
+			crosspost = effects.Crosspost
+			sendNewsletter = effects.SendNewsletter
+		} else if domain.Status(existing.Status) == domain.StatusSchedule {
+			for _, platform := range ParseScheduledPlatforms(existing.ScheduledCrosspostPlatforms) {
+				crosspost[platform] = true
+			}
+			sendNewsletter = existing.ScheduledSendNewsletter == 1
 		}
-		sendNewsletter = existing.ScheduledSendNewsletter == 1
 	}
-
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return query.Article{}, err
-	}
-	defer tx.Rollback()
-	qtx := q.WithTx(tx)
 
 	article, err := qtx.UpdateArticleStatus(ctx, query.UpdateArticleStatusParams{
 		Status:                      int64(target),
@@ -440,9 +501,18 @@ func TransitionStatus(ctx context.Context, db *sql.DB, id int64, target domain.S
 		ScheduledSendNewsletter:     0,
 		UpdatedAt:                   now.Unix(),
 		ID:                          id,
+		LockVersionCheck:            domain.LockVersionCheck(effects.IfMatchVersion),
 	})
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) && effects.IfMatchVersion != nil {
+			return query.Article{}, domain.ErrLockConflict
+		}
 		return query.Article{}, err
+	}
+	if target != domain.StatusSchedule {
+		if err := CancelQueuedPublishJobs(ctx, qtx, id); err != nil {
+			return query.Article{}, err
+		}
 	}
 	if target == domain.StatusPublish {
 		if err := EnqueuePublishEffects(ctx, qtx, id, crosspost, sendNewsletter, now); err != nil {
@@ -465,7 +535,10 @@ func TransitionStatus(ctx context.Context, db *sql.DB, id int64, target domain.S
 // another record, used by a static_files entry, or embedded by its
 // /files/<key> URL in any stored content — keeps its row, its variants and
 // its blob.
-func Destroy(ctx context.Context, db *sql.DB, id int64, dataDir string) error {
+// ifMatchVersion mirrors SaveParams.IfMatchVersion: a non-nil value makes the
+// delete conditional on the article still being at that lock version,
+// returning ErrLockConflict when a concurrent writer won.
+func Destroy(ctx context.Context, db *sql.DB, id int64, dataDir string, ifMatchVersion *int64) error {
 	q := query.New(db)
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -487,9 +560,24 @@ func Destroy(ctx context.Context, db *sql.DB, id int64, dataDir string) error {
 		return err
 	}
 	// Delete the article row up front: the content-reference check in the
-	// file sweep below must not count the doomed article's own body.
-	if err := qtx.DeleteArticle(ctx, id); err != nil {
+	// file sweep below must not count the doomed article's own body. The
+	// version guard lives on this statement: a concurrent writer since the
+	// caller's read makes it affect 0 rows and the whole transaction rolls
+	// back before any dependent row is touched.
+	affected, err := qtx.DeleteArticle(ctx, query.DeleteArticleParams{ID: id, LockVersionCheck: domain.LockVersionCheck(ifMatchVersion)})
+	if err != nil {
 		return err
+	}
+	if affected == 0 {
+		if ifMatchVersion != nil {
+			if _, lookErr := qtx.GetAdminArticleByID(ctx, id); errors.Is(lookErr, sql.ErrNoRows) {
+				return sql.ErrNoRows
+			} else if lookErr != nil {
+				return lookErr
+			}
+			return domain.ErrLockConflict
+		}
+		return sql.ErrNoRows
 	}
 
 	type fileRef struct {

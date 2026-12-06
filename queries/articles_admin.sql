@@ -95,15 +95,24 @@ INSERT INTO articles (
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
+-- lock_version increments atomically on every update; it backs the API
+-- ETag. lock_version_check -1 means unconditional (admin writes); a
+-- non-negative value makes the update conditional on the row still being at
+-- that version, so an API If-Match check and the write are one atomic
+-- statement - 0 rows (RETURNING surfaces as sql.ErrNoRows) means a
+-- concurrent writer won the race.
 -- name: UpdateArticle :one
 UPDATE articles
-SET title = ?, slug = ?, content_html = ?, content_type = ?, content_markdown = ?, description = ?, excerpt = ?,
-    meta_description = ?, meta_title = ?, meta_image = ?,
-    source_author = ?, source_url = ?, source_content = ?,
-    status = ?, comment = ?, scheduled_at = ?,
-    scheduled_crosspost_platforms = ?, scheduled_send_newsletter = ?,
-    created_at = ?, updated_at = ?
-WHERE id = ?
+SET title = :title, slug = :slug, content_html = :content_html, content_type = :content_type,
+    content_markdown = :content_markdown, description = :description, excerpt = :excerpt,
+    meta_description = :meta_description, meta_title = :meta_title, meta_image = :meta_image,
+    source_author = :source_author, source_url = :source_url, source_content = :source_content,
+    status = :status, comment = :comment, scheduled_at = :scheduled_at,
+    scheduled_crosspost_platforms = :scheduled_crosspost_platforms,
+    scheduled_send_newsletter = :scheduled_send_newsletter,
+    created_at = :created_at, updated_at = :updated_at,
+    lock_version = lock_version + 1
+WHERE id = :id AND (CAST(:lock_version_check AS INTEGER) < 0 OR lock_version = CAST(:lock_version_check AS INTEGER))
 RETURNING *;
 
 -- Status-only transitions (publish/unpublish/trash). The Article sync
@@ -111,14 +120,16 @@ RETURNING *;
 -- the caller passes the already-synced snapshot values.
 -- name: UpdateArticleStatus :one
 UPDATE articles
-SET status = ?, scheduled_crosspost_platforms = ?, scheduled_send_newsletter = ?, updated_at = ?
-WHERE id = ?
+SET status = :status, scheduled_crosspost_platforms = :scheduled_crosspost_platforms,
+    scheduled_send_newsletter = :scheduled_send_newsletter, updated_at = :updated_at,
+    lock_version = lock_version + 1
+WHERE id = :id AND (CAST(:lock_version_check AS INTEGER) < 0 OR lock_version = CAST(:lock_version_check AS INTEGER))
 RETURNING *;
 
 -- Real delete: dependent-destroy rows go first (comments are reachable via
 -- the polymorphic key and the legacy article_id FK).
--- name: DeleteArticle :exec
-DELETE FROM articles WHERE id = ?;
+-- name: DeleteArticle :execrows
+DELETE FROM articles WHERE id = :id AND (CAST(:lock_version_check AS INTEGER) < 0 OR lock_version = CAST(:lock_version_check AS INTEGER));
 
 -- name: DeleteArticleTagsByArticleID :exec
 DELETE FROM article_tags WHERE article_id = ?;

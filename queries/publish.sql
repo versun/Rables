@@ -12,7 +12,8 @@ SET status = :publish_status,
     scheduled_at = NULL,
     scheduled_crosspost_platforms = '[]',
     scheduled_send_newsletter = 0,
-    updated_at = :updated_at
+    updated_at = :updated_at,
+    lock_version = lock_version + 1
 WHERE id = :id AND status = :schedule_status;
 
 -- name: GetPagePublishState :one

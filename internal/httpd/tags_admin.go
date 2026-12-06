@@ -122,7 +122,7 @@ func (s *Server) adminTagsUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	id := tagIDParam(r)
 	name := r.FormValue("name")
-	if err := tagsvc.Rename(r.Context(), s.DB, id, name); err != nil {
+	if err := tagsvc.Rename(r.Context(), s.DB, id, name, nil); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			http.NotFound(w, r)
 			return
@@ -173,7 +173,7 @@ func (s *Server) adminTagsDestroy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	if err := tagsvc.Destroy(r.Context(), s.DB, id); err != nil {
+	if err := tagsvc.Destroy(r.Context(), s.DB, id, nil); err != nil {
 		s.Log.Error("destroy tag", "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -202,7 +202,7 @@ func (s *Server) adminTagsBatchDestroy(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		if err := tagsvc.Destroy(r.Context(), s.DB, id); errors.Is(err, sql.ErrNoRows) {
+		if err := tagsvc.Destroy(r.Context(), s.DB, id, nil); errors.Is(err, sql.ErrNoRows) {
 			continue
 		} else if err != nil {
 			s.SetFlash(w, templates.Flash{Alert: fmt.Sprintf("Error processing destroy for tags: %s", err)})

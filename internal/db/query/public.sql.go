@@ -76,7 +76,7 @@ func (q *Queries) CountSearchPublishedArticles(ctx context.Context, arg CountSea
 
 const getPublicArticleBySlug = `-- name: GetPublicArticleBySlug :one
 
-SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown FROM articles WHERE slug = ?
+SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown, lock_version FROM articles WHERE slug = ?
 `
 
 // Public site queries (plan T12). Visibility follows plan section 4.1: only
@@ -107,6 +107,7 @@ func (q *Queries) GetPublicArticleBySlug(ctx context.Context, slug sql.NullStrin
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ContentMarkdown,
+		&i.LockVersion,
 	)
 	return i, err
 }
@@ -137,7 +138,7 @@ func (q *Queries) GetPublicPageBySlug(ctx context.Context, slug sql.NullString) 
 }
 
 const getPublicTagBySlug = `-- name: GetPublicTagBySlug :one
-SELECT id, name, slug, created_at, updated_at FROM tags WHERE slug = ?
+SELECT id, name, slug, created_at, updated_at, lock_version FROM tags WHERE slug = ?
 `
 
 func (q *Queries) GetPublicTagBySlug(ctx context.Context, slug string) (Tag, error) {
@@ -149,6 +150,7 @@ func (q *Queries) GetPublicTagBySlug(ctx context.Context, slug string) (Tag, err
 		&i.Slug,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.LockVersion,
 	)
 	return i, err
 }
@@ -205,7 +207,7 @@ func (q *Queries) ListNavbarPages(ctx context.Context) ([]ListNavbarPagesRow, er
 }
 
 const listPublicTags = `-- name: ListPublicTags :many
-SELECT id, name, slug, created_at, updated_at FROM tags ORDER BY name
+SELECT id, name, slug, created_at, updated_at, lock_version FROM tags ORDER BY name
 `
 
 // Tag.alphabetical (order(:name)).
@@ -224,6 +226,7 @@ func (q *Queries) ListPublicTags(ctx context.Context) ([]Tag, error) {
 			&i.Slug,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.LockVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -271,7 +274,7 @@ func (q *Queries) ListPublishedArticleSitemap(ctx context.Context) ([]ListPublis
 }
 
 const listPublishedArticles = `-- name: ListPublishedArticles :many
-SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown FROM articles
+SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown, lock_version FROM articles
 WHERE status = 1
 ORDER BY created_at DESC
 LIMIT ? OFFSET ?
@@ -313,6 +316,7 @@ func (q *Queries) ListPublishedArticles(ctx context.Context, arg ListPublishedAr
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ContentMarkdown,
+			&i.LockVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -328,7 +332,7 @@ func (q *Queries) ListPublishedArticles(ctx context.Context, arg ListPublishedAr
 }
 
 const listPublishedArticlesByTag = `-- name: ListPublishedArticlesByTag :many
-SELECT articles.id, articles.title, articles.slug, articles.content_html, articles.content_type, articles.description, articles.excerpt, articles.meta_description, articles.meta_title, articles.meta_image, articles.source_author, articles.source_url, articles.source_content, articles.status, articles.comment, articles.scheduled_at, articles.scheduled_crosspost_platforms, articles.scheduled_send_newsletter, articles.created_at, articles.updated_at, articles.content_markdown FROM articles
+SELECT articles.id, articles.title, articles.slug, articles.content_html, articles.content_type, articles.description, articles.excerpt, articles.meta_description, articles.meta_title, articles.meta_image, articles.source_author, articles.source_url, articles.source_content, articles.status, articles.comment, articles.scheduled_at, articles.scheduled_crosspost_platforms, articles.scheduled_send_newsletter, articles.created_at, articles.updated_at, articles.content_markdown, articles.lock_version FROM articles
 JOIN article_tags ON article_tags.article_id = articles.id
 WHERE articles.status = 1 AND article_tags.tag_id = ?
 ORDER BY articles.created_at DESC
@@ -372,6 +376,7 @@ func (q *Queries) ListPublishedArticlesByTag(ctx context.Context, arg ListPublis
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ContentMarkdown,
+			&i.LockVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -456,7 +461,7 @@ func (q *Queries) ListPublishedPageSitemap(ctx context.Context) ([]ListPublished
 }
 
 const listTagsForArticle = `-- name: ListTagsForArticle :many
-SELECT tags.id, tags.name, tags.slug, tags.created_at, tags.updated_at FROM tags
+SELECT tags.id, tags.name, tags.slug, tags.created_at, tags.updated_at, tags.lock_version FROM tags
 JOIN article_tags ON article_tags.tag_id = tags.id
 WHERE article_tags.article_id = ?
 ORDER BY tags.name
@@ -478,6 +483,7 @@ func (q *Queries) ListTagsForArticle(ctx context.Context, articleID int64) ([]Ta
 			&i.Slug,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.LockVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -493,7 +499,7 @@ func (q *Queries) ListTagsForArticle(ctx context.Context, articleID int64) ([]Ta
 }
 
 const searchPublishedArticles = `-- name: SearchPublishedArticles :many
-SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown FROM articles
+SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown, lock_version FROM articles
 WHERE status = 1 AND (
   (title LIKE ? ESCAPE '\') OR
   (slug LIKE ? ESCAPE '\') OR
@@ -554,6 +560,7 @@ func (q *Queries) SearchPublishedArticles(ctx context.Context, arg SearchPublish
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ContentMarkdown,
+			&i.LockVersion,
 		); err != nil {
 			return nil, err
 		}

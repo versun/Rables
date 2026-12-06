@@ -309,7 +309,7 @@ func (q *Queries) ListSubscriberIDsWithoutTags(ctx context.Context) ([]int64, er
 }
 
 const listTagsForSubscriber = `-- name: ListTagsForSubscriber :many
-SELECT tags.id, tags.name, tags.slug, tags.created_at, tags.updated_at FROM tags
+SELECT tags.id, tags.name, tags.slug, tags.created_at, tags.updated_at, tags.lock_version FROM tags
 JOIN subscriber_tags ON subscriber_tags.tag_id = tags.id
 WHERE subscriber_tags.subscriber_id = ?
 ORDER BY subscriber_tags.id
@@ -331,6 +331,7 @@ func (q *Queries) ListTagsForSubscriber(ctx context.Context, subscriberID int64)
 			&i.Slug,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.LockVersion,
 		); err != nil {
 			return nil, err
 		}

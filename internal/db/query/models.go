@@ -19,6 +19,31 @@ type ActivityLog struct {
 	JobRunID    sql.NullInt64
 }
 
+type ApiIdempotencyKey struct {
+	TokenID         int64
+	Key             string
+	RequestHash     string
+	Status          int64
+	Response        string
+	CreatedAt       int64
+	ResponseHeaders string
+}
+
+type ApiToken struct {
+	ID          int64
+	UserID      int64
+	Name        string
+	TokenPrefix string
+	TokenHash   string
+	Scope       string
+	LastUsedAt  sql.NullInt64
+	LastUsedIp  sql.NullString
+	ExpiresAt   sql.NullInt64
+	RevokedAt   sql.NullInt64
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
 type Article struct {
 	ID                          int64
 	Title                       sql.NullString
@@ -41,6 +66,7 @@ type Article struct {
 	CreatedAt                   int64
 	UpdatedAt                   int64
 	ContentMarkdown             sql.NullString
+	LockVersion                 int64
 }
 
 type ArticleTag struct {
@@ -259,11 +285,12 @@ type SubscriberTag struct {
 }
 
 type Tag struct {
-	ID        int64
-	Name      string
-	Slug      string
-	CreatedAt int64
-	UpdatedAt int64
+	ID          int64
+	Name        string
+	Slug        string
+	CreatedAt   int64
+	UpdatedAt   int64
+	LockVersion int64
 }
 
 type TwitterSync struct {

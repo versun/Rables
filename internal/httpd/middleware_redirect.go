@@ -21,7 +21,7 @@ const redirectCacheKey = "httpd.redirect_rules"
 // uploaded files from /files and /static so those are skipped too). Rules whose
 // subject is host+path ignore the list: a matched subdomain redirects every
 // path on it.
-var redirectSkipPrefixes = []string{"/admin", "/assets", "/files", "/static", "/up"}
+var redirectSkipPrefixes = []string{"/admin", "/assets", "/files", "/static", "/up", "/api", "/mcp"}
 
 // redirectMatchOn values for the redirects.match_on column.
 const (

@@ -114,7 +114,7 @@ INSERT INTO articles (
   scheduled_crosspost_platforms, scheduled_send_newsletter,
   created_at, updated_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown
+RETURNING id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown, lock_version
 `
 
 type CreateArticleParams struct {
@@ -186,19 +186,28 @@ func (q *Queries) CreateArticle(ctx context.Context, arg CreateArticleParams) (A
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ContentMarkdown,
+		&i.LockVersion,
 	)
 	return i, err
 }
 
-const deleteArticle = `-- name: DeleteArticle :exec
-DELETE FROM articles WHERE id = ?
+const deleteArticle = `-- name: DeleteArticle :execrows
+DELETE FROM articles WHERE id = ?1 AND (CAST(?2 AS INTEGER) < 0 OR lock_version = CAST(?2 AS INTEGER))
 `
+
+type DeleteArticleParams struct {
+	ID               int64
+	LockVersionCheck int64
+}
 
 // Real delete: dependent-destroy rows go first (comments are reachable via
 // the polymorphic key and the legacy article_id FK).
-func (q *Queries) DeleteArticle(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteArticle, id)
-	return err
+func (q *Queries) DeleteArticle(ctx context.Context, arg DeleteArticleParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteArticle, arg.ID, arg.LockVersionCheck)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteArticleTagsByArticleID = `-- name: DeleteArticleTagsByArticleID :exec
@@ -257,7 +266,7 @@ func (q *Queries) DeleteSocialMediaPostsByArticleID(ctx context.Context, article
 }
 
 const getAdminArticleByID = `-- name: GetAdminArticleByID :one
-SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown FROM articles WHERE id = ?
+SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown, lock_version FROM articles WHERE id = ?
 `
 
 func (q *Queries) GetAdminArticleByID(ctx context.Context, id int64) (Article, error) {
@@ -285,13 +294,14 @@ func (q *Queries) GetAdminArticleByID(ctx context.Context, id int64) (Article, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ContentMarkdown,
+		&i.LockVersion,
 	)
 	return i, err
 }
 
 const getAdminArticleBySlug = `-- name: GetAdminArticleBySlug :one
 
-SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown FROM articles WHERE slug = ?
+SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown, lock_version FROM articles WHERE slug = ?
 `
 
 // Admin article management (plan section 4.1). Feature-local lookups are
@@ -321,6 +331,7 @@ func (q *Queries) GetAdminArticleBySlug(ctx context.Context, slug sql.NullString
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ContentMarkdown,
+		&i.LockVersion,
 	)
 	return i, err
 }
@@ -430,7 +441,7 @@ func (q *Queries) InsertArticleTag(ctx context.Context, arg InsertArticleTagPara
 }
 
 const listAdminArticlesFilteredCreatedAsc = `-- name: ListAdminArticlesFilteredCreatedAsc :many
-SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown FROM articles
+SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown, lock_version FROM articles
 WHERE (CAST(?1 AS INTEGER) = -1 OR status = CAST(?1 AS INTEGER))
   AND (CAST(?2 AS TEXT) = '' OR like(CAST(?2 AS TEXT), title, '\') OR like(CAST(?2 AS TEXT), slug, '\')
        OR like(CAST(?2 AS TEXT), description, '\') OR like(CAST(?2 AS TEXT), content_html, '\'))
@@ -489,6 +500,7 @@ func (q *Queries) ListAdminArticlesFilteredCreatedAsc(ctx context.Context, arg L
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ContentMarkdown,
+			&i.LockVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -504,7 +516,7 @@ func (q *Queries) ListAdminArticlesFilteredCreatedAsc(ctx context.Context, arg L
 }
 
 const listAdminArticlesFilteredCreatedDesc = `-- name: ListAdminArticlesFilteredCreatedDesc :many
-SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown FROM articles
+SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown, lock_version FROM articles
 WHERE (CAST(?1 AS INTEGER) = -1 OR status = CAST(?1 AS INTEGER))
   AND (CAST(?2 AS TEXT) = '' OR like(CAST(?2 AS TEXT), title, '\') OR like(CAST(?2 AS TEXT), slug, '\')
        OR like(CAST(?2 AS TEXT), description, '\') OR like(CAST(?2 AS TEXT), content_html, '\'))
@@ -577,6 +589,7 @@ func (q *Queries) ListAdminArticlesFilteredCreatedDesc(ctx context.Context, arg 
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ContentMarkdown,
+			&i.LockVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -592,7 +605,7 @@ func (q *Queries) ListAdminArticlesFilteredCreatedDesc(ctx context.Context, arg 
 }
 
 const listAdminArticlesFilteredUpdatedAsc = `-- name: ListAdminArticlesFilteredUpdatedAsc :many
-SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown FROM articles
+SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown, lock_version FROM articles
 WHERE (CAST(?1 AS INTEGER) = -1 OR status = CAST(?1 AS INTEGER))
   AND (CAST(?2 AS TEXT) = '' OR like(CAST(?2 AS TEXT), title, '\') OR like(CAST(?2 AS TEXT), slug, '\')
        OR like(CAST(?2 AS TEXT), description, '\') OR like(CAST(?2 AS TEXT), content_html, '\'))
@@ -651,6 +664,7 @@ func (q *Queries) ListAdminArticlesFilteredUpdatedAsc(ctx context.Context, arg L
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ContentMarkdown,
+			&i.LockVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -666,7 +680,7 @@ func (q *Queries) ListAdminArticlesFilteredUpdatedAsc(ctx context.Context, arg L
 }
 
 const listAdminArticlesFilteredUpdatedDesc = `-- name: ListAdminArticlesFilteredUpdatedDesc :many
-SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown FROM articles
+SELECT id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown, lock_version FROM articles
 WHERE (CAST(?1 AS INTEGER) = -1 OR status = CAST(?1 AS INTEGER))
   AND (CAST(?2 AS TEXT) = '' OR like(CAST(?2 AS TEXT), title, '\') OR like(CAST(?2 AS TEXT), slug, '\')
        OR like(CAST(?2 AS TEXT), description, '\') OR like(CAST(?2 AS TEXT), content_html, '\'))
@@ -725,6 +739,7 @@ func (q *Queries) ListAdminArticlesFilteredUpdatedDesc(ctx context.Context, arg 
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ContentMarkdown,
+			&i.LockVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -978,14 +993,17 @@ func (q *Queries) ListSocialPostsForArticles(ctx context.Context, ids []int64) (
 
 const updateArticle = `-- name: UpdateArticle :one
 UPDATE articles
-SET title = ?, slug = ?, content_html = ?, content_type = ?, content_markdown = ?, description = ?, excerpt = ?,
-    meta_description = ?, meta_title = ?, meta_image = ?,
-    source_author = ?, source_url = ?, source_content = ?,
-    status = ?, comment = ?, scheduled_at = ?,
-    scheduled_crosspost_platforms = ?, scheduled_send_newsletter = ?,
-    created_at = ?, updated_at = ?
-WHERE id = ?
-RETURNING id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown
+SET title = ?1, slug = ?2, content_html = ?3, content_type = ?4,
+    content_markdown = ?5, description = ?6, excerpt = ?7,
+    meta_description = ?8, meta_title = ?9, meta_image = ?10,
+    source_author = ?11, source_url = ?12, source_content = ?13,
+    status = ?14, comment = ?15, scheduled_at = ?16,
+    scheduled_crosspost_platforms = ?17,
+    scheduled_send_newsletter = ?18,
+    created_at = ?19, updated_at = ?20,
+    lock_version = lock_version + 1
+WHERE id = ?21 AND (CAST(?22 AS INTEGER) < 0 OR lock_version = CAST(?22 AS INTEGER))
+RETURNING id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown, lock_version
 `
 
 type UpdateArticleParams struct {
@@ -1010,8 +1028,15 @@ type UpdateArticleParams struct {
 	CreatedAt                   int64
 	UpdatedAt                   int64
 	ID                          int64
+	LockVersionCheck            int64
 }
 
+// lock_version increments atomically on every update; it backs the API
+// ETag. lock_version_check -1 means unconditional (admin writes); a
+// non-negative value makes the update conditional on the row still being at
+// that version, so an API If-Match check and the write are one atomic
+// statement - 0 rows (RETURNING surfaces as sql.ErrNoRows) means a
+// concurrent writer won the race.
 func (q *Queries) UpdateArticle(ctx context.Context, arg UpdateArticleParams) (Article, error) {
 	row := q.db.QueryRowContext(ctx, updateArticle,
 		arg.Title,
@@ -1035,6 +1060,7 @@ func (q *Queries) UpdateArticle(ctx context.Context, arg UpdateArticleParams) (A
 		arg.CreatedAt,
 		arg.UpdatedAt,
 		arg.ID,
+		arg.LockVersionCheck,
 	)
 	var i Article
 	err := row.Scan(
@@ -1059,15 +1085,18 @@ func (q *Queries) UpdateArticle(ctx context.Context, arg UpdateArticleParams) (A
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ContentMarkdown,
+		&i.LockVersion,
 	)
 	return i, err
 }
 
 const updateArticleStatus = `-- name: UpdateArticleStatus :one
 UPDATE articles
-SET status = ?, scheduled_crosspost_platforms = ?, scheduled_send_newsletter = ?, updated_at = ?
-WHERE id = ?
-RETURNING id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown
+SET status = ?1, scheduled_crosspost_platforms = ?2,
+    scheduled_send_newsletter = ?3, updated_at = ?4,
+    lock_version = lock_version + 1
+WHERE id = ?5 AND (CAST(?6 AS INTEGER) < 0 OR lock_version = CAST(?6 AS INTEGER))
+RETURNING id, title, slug, content_html, content_type, description, excerpt, meta_description, meta_title, meta_image, source_author, source_url, source_content, status, comment, scheduled_at, scheduled_crosspost_platforms, scheduled_send_newsletter, created_at, updated_at, content_markdown, lock_version
 `
 
 type UpdateArticleStatusParams struct {
@@ -1076,6 +1105,7 @@ type UpdateArticleStatusParams struct {
 	ScheduledSendNewsletter     int64
 	UpdatedAt                   int64
 	ID                          int64
+	LockVersionCheck            int64
 }
 
 // Status-only transitions (publish/unpublish/trash). The Article sync
@@ -1088,6 +1118,7 @@ func (q *Queries) UpdateArticleStatus(ctx context.Context, arg UpdateArticleStat
 		arg.ScheduledSendNewsletter,
 		arg.UpdatedAt,
 		arg.ID,
+		arg.LockVersionCheck,
 	)
 	var i Article
 	err := row.Scan(
@@ -1112,6 +1143,7 @@ func (q *Queries) UpdateArticleStatus(ctx context.Context, arg UpdateArticleStat
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ContentMarkdown,
+		&i.LockVersion,
 	)
 	return i, err
 }

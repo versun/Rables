@@ -797,7 +797,7 @@ func (s *Server) adminArticlesDestroy(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin/posts", http.StatusSeeOther)
 		return
 	}
-	if err := articlesvc.Destroy(ctx, s.DB, article.ID, s.Cfg.DataDir); err != nil {
+	if err := articlesvc.Destroy(ctx, s.DB, article.ID, s.Cfg.DataDir, nil); err != nil {
 		s.Log.Error("delete article", "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -882,7 +882,7 @@ func (s *Server) adminArticlesBatchDestroy(w http.ResponseWriter, r *http.Reques
 			}
 			trashed++
 		} else {
-			if err := articlesvc.Destroy(ctx, s.DB, article.ID, s.Cfg.DataDir); err != nil {
+			if err := articlesvc.Destroy(ctx, s.DB, article.ID, s.Cfg.DataDir, nil); err != nil {
 				errs = append(errs, label+": "+err.Error())
 				continue
 			}

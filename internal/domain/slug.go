@@ -16,7 +16,7 @@ import (
 var ReservedSlugs = []string{
 	"admin", "tags", "pages", "users", "session", "setup", "confirm",
 	"unsubscribe", "subscriptions", "static", "feed.xml", "sitemap.xml",
-	"up", "rails", "twitter",
+	"up", "rails", "twitter", "api", "mcp",
 }
 
 // IsReservedSlug reports whether slug collides with a top-level route.
