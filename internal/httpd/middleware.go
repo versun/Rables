@@ -155,6 +155,10 @@ func (s *Server) setupRedirect(next http.Handler) http.Handler {
 			}
 		}
 		if s.setupIncomplete(r.Context()) {
+			if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+				writeAPIError(w, r, http.StatusServiceUnavailable, "setup_incomplete", "site setup is incomplete", nil, "Finish setup in the admin UI before using the API.")
+				return
+			}
 			http.Redirect(w, r, "/setup", http.StatusFound)
 			return
 		}

@@ -70,6 +70,8 @@ func NewRouter(s *Server) http.Handler {
 	RegisterArticlesAdminRoutes(r, s)
 	RegisterPageAdminRoutes(r, s)
 	RegisterRedirectsRoutes(r, s)
+	RegisterAPITokenAdminRoutes(r, s)
+	RegisterAPIRoutes(r, s)
 	RegisterStaticFilesRoutes(r, s)
 	RegisterArchiveRoutes(r, s)
 	RegisterActivitiesRoutes(r, s)

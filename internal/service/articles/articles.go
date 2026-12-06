@@ -539,13 +539,12 @@ func TransitionStatusWithEffects(ctx context.Context, db *sql.DB, id int64, targ
 // delete conditional on the article still being at that lock version,
 // returning ErrLockConflict when a concurrent writer won.
 func Destroy(ctx context.Context, db *sql.DB, id int64, dataDir string, ifMatchVersion *int64) error {
-	q := query.New(db)
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	qtx := q.WithTx(tx)
+	qtx := query.New(tx)
 
 	if err := qtx.DeleteCommentsForArticle(ctx, query.DeleteCommentsForArticleParams{
 		CommentableID: sql.NullInt64{Int64: id, Valid: true},

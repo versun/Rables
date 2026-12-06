@@ -1,0 +1,1488 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Rables Agent API",
+  "version": "1.0.0",
+  "description": "Agent-friendly JSON API. Also fetch /api/v1/docs.md for operational guidance.\n\nETags are optimistic-lock versions: they change on every write. Send the ETag back in If-Match on updates and deletes; a 409 conflict means someone else wrote first. The check is atomic with the write. Writes that include an Idempotency-Key may answer 409 idempotency_in_progress while an identical concurrent request is still running; retry after Retry-After."
+ },
+ "servers": [
+  {
+   "url": "/api/v1"
+  }
+ ],
+ "security": [
+  {
+   "bearerAuth": []
+  }
+ ],
+ "paths": {
+  "/": {
+   "get": {
+    "operationId": "getApiIndex",
+    "summary": "Discover API capabilities",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "401": {
+      "description": "Unauthorized"
+     }
+    }
+   }
+  },
+  "/me": {
+   "get": {
+    "operationId": "getTokenInfo",
+    "summary": "Inspect current token",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "401": {
+      "description": "Unauthorized"
+     }
+    }
+   }
+  },
+  "/docs.md": {
+   "get": {
+    "operationId": "getAgentDocs",
+    "summary": "Read the LLM-oriented API guide",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "401": {
+      "description": "Unauthorized"
+     }
+    }
+   }
+  },
+  "/integrations": {
+   "get": {
+    "operationId": "getIntegrations",
+    "summary": "Check enabled distribution integrations without credentials",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "401": {
+      "description": "Unauthorized"
+     }
+    }
+   }
+  },
+  "/articles": {
+   "get": {
+    "operationId": "listArticles",
+    "summary": "List articles",
+    "parameters": [
+     {
+      "name": "status",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "draft",
+        "publish",
+        "schedule",
+        "trash",
+        "shared"
+       ]
+      }
+     },
+     {
+      "name": "tag",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "untagged",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      }
+     },
+     {
+      "name": "q",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "since",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "sort",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "created_asc",
+        "created_desc",
+        "updated_asc",
+        "updated_desc"
+       ]
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "fields",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "401": {
+      "description": "Unauthorized"
+     }
+    }
+   },
+   "post": {
+    "operationId": "createArticle",
+    "summary": "Create article (draft by default)",
+    "parameters": [
+     {
+      "name": "dry_run",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "Validate and report effects without writing"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Success"
+     },
+     "422": {
+      "description": "Validation error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ArticleWrite"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/articles/{id}": {
+   "get": {
+    "operationId": "getArticle",
+    "summary": "Get article",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "schema": {
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "name": "include",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Comma-separated html,comments,crossposts"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "401": {
+      "description": "Unauthorized"
+     }
+    }
+   },
+   "patch": {
+    "operationId": "updateArticle",
+    "summary": "Partially update article",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "schema": {
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "name": "dry_run",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "Validate and report effects without writing"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ArticleWrite"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Updated"
+     },
+     "409": {
+      "description": "ETag conflict"
+     }
+    }
+   },
+   "delete": {
+    "operationId": "deleteArticle",
+    "summary": "Trash or permanently delete article",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "schema": {
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "name": "permanent",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      }
+     },
+     {
+      "name": "confirm",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "dry_run",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "Validate and report effects without writing"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Deleted or trashed"
+     },
+     "409": {
+      "description": "ETag conflict"
+     }
+    }
+   }
+  },
+  "/articles/by-slug/{slug}": {
+   "get": {
+    "operationId": "getArticleBySlug",
+    "summary": "Get article by slug",
+    "parameters": [
+     {
+      "name": "slug",
+      "in": "path",
+      "schema": {
+       "type": "string"
+      },
+      "required": true
+     },
+     {
+      "name": "include",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Comma-separated html,comments,crossposts"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "401": {
+      "description": "Unauthorized"
+     }
+    }
+   },
+   "put": {
+    "operationId": "upsertArticleBySlug",
+    "summary": "Create or update article using path slug",
+    "parameters": [
+     {
+      "name": "slug",
+      "in": "path",
+      "schema": {
+       "type": "string"
+      },
+      "required": true
+     },
+     {
+      "name": "dry_run",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "Validate and report effects without writing"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ArticleWrite"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Updated"
+     },
+     "201": {
+      "description": "Created"
+     },
+     "202": {
+      "description": "Saved with async jobs"
+     }
+    },
+    "description": "The path slug is authoritative and must already be normalized: it must not contain any of ./?#%\\ or control characters. A slug that would be cleaned during the write is rejected with 422 and a hint showing the normalized form, because accepting it would create the article under a different slug and break idempotent re-syncing."
+   }
+  },
+  "/articles/{id}/publish": {
+   "post": {
+    "operationId": "publishArticle",
+    "summary": "Publish article",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "schema": {
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "name": "dry_run",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "Validate and report effects without writing"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Success"
+     },
+     "409": {
+      "description": "ETag conflict"
+     },
+     "422": {
+      "description": "Validation error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "crosspost": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "send_newsletter": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/articles/{id}/unpublish": {
+   "post": {
+    "operationId": "unpublishArticle",
+    "summary": "Unpublish article and cancel queued publication",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "schema": {
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "name": "dry_run",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "Validate and report effects without writing"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "409": {
+      "description": "ETag conflict"
+     },
+     "422": {
+      "description": "Validation error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/articles/{id}/schedule": {
+   "post": {
+    "operationId": "scheduleArticle",
+    "summary": "Schedule article publication",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "schema": {
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "name": "dry_run",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "Validate and report effects without writing"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Success"
+     },
+     "409": {
+      "description": "ETag conflict"
+     },
+     "422": {
+      "description": "Validation error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "scheduled_at"
+        ],
+        "properties": {
+         "scheduled_at": {
+          "type": "string",
+          "format": "date-time"
+         },
+         "crosspost": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "send_newsletter": {
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/articles/{id}/crosspost": {
+   "post": {
+    "operationId": "crosspostArticle",
+    "summary": "Queue crossposting (full scope)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "schema": {
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "name": "dry_run",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "Validate and report effects without writing"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Success"
+     },
+     "422": {
+      "description": "Validation error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "platforms"
+        ],
+        "properties": {
+         "platforms": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/articles/{id}/newsletter": {
+   "post": {
+    "operationId": "sendArticleNewsletter",
+    "summary": "Queue newsletter delivery (full scope)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "schema": {
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "name": "dry_run",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "Validate and report effects without writing"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Success"
+     },
+     "422": {
+      "description": "Validation error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/articles/{id}/fetch_comments": {
+   "post": {
+    "operationId": "fetchArticleComments",
+    "summary": "Queue social comment fetching (requires write scope)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "schema": {
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "name": "dry_run",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "Validate and report effects without writing"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Success"
+     },
+     "422": {
+      "description": "Validation error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "description": "Enqueues background jobs that contact external platforms and write comments, so it requires the write scope even though it reads remote data."
+   }
+  },
+  "/articles/batch": {
+   "post": {
+    "operationId": "batchArticles",
+    "summary": "Batch publish/unpublish/trash/add_tags",
+    "parameters": [
+     {
+      "name": "dry_run",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "Validate and report effects without writing"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "422": {
+      "description": "Validation error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "action",
+         "ids"
+        ],
+        "properties": {
+         "action": {
+          "type": "string",
+          "enum": [
+           "publish",
+           "unpublish",
+           "trash",
+           "add_tags"
+          ]
+         },
+         "ids": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "tags": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/tags": {
+   "get": {
+    "operationId": "listTags",
+    "summary": "List tags",
+    "parameters": [
+     {
+      "name": "fields",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "401": {
+      "description": "Unauthorized"
+     }
+    }
+   },
+   "post": {
+    "operationId": "createTag",
+    "summary": "Create tag",
+    "parameters": [
+     {
+      "name": "dry_run",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "Validate and report effects without writing"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Success"
+     },
+     "422": {
+      "description": "Validation error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TagWrite"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/tags/{id}": {
+   "patch": {
+    "operationId": "renameTag",
+    "summary": "Rename tag (slug unchanged)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "schema": {
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "name": "dry_run",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "Validate and report effects without writing"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TagWrite"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Renamed"
+     },
+     "409": {
+      "description": "ETag conflict"
+     }
+    }
+   },
+   "delete": {
+    "operationId": "deleteTag",
+    "summary": "Delete tag",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "schema": {
+       "type": "integer"
+      },
+      "required": true
+     },
+     {
+      "name": "dry_run",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "Validate and report effects without writing"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     },
+     {
+      "name": "If-Match",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Deleted"
+     },
+     "409": {
+      "description": "ETag conflict"
+     }
+    }
+   }
+  },
+  "/media": {
+   "get": {
+    "operationId": "listMedia",
+    "summary": "List recent media",
+    "parameters": [
+     {
+      "name": "limit",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "fields",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "401": {
+      "description": "Unauthorized"
+     }
+    }
+   },
+   "post": {
+    "operationId": "uploadMedia",
+    "summary": "Upload multipart media",
+    "parameters": [
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "file"
+        ],
+        "properties": {
+         "file": {
+          "type": "string",
+          "format": "binary"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Uploaded"
+     }
+    }
+   }
+  },
+  "/media/from_url": {
+   "post": {
+    "operationId": "uploadMediaFromURL",
+    "summary": "Fetch remote media with SSRF protection",
+    "parameters": [
+     {
+      "name": "dry_run",
+      "in": "query",
+      "schema": {
+       "type": "boolean"
+      },
+      "description": "Validate and report effects without writing"
+     },
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "schema": {
+       "type": "string"
+      },
+      "description": "Unique client key for safe retries"
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Success"
+     },
+     "422": {
+      "description": "Validation error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "url"
+        ],
+        "properties": {
+         "url": {
+          "type": "string",
+          "format": "uri"
+         },
+         "filename": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/preview": {
+   "post": {
+    "operationId": "previewMarkdown",
+    "summary": "Render Markdown/HTML and return warnings",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "422": {
+      "description": "Validation error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "content_markdown"
+        ],
+        "properties": {
+         "content_markdown": {
+          "type": "string"
+         },
+         "content_type": {
+          "type": "string",
+          "enum": [
+           "markdown",
+           "html"
+          ]
+         },
+         "description": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/jobs": {
+   "get": {
+    "operationId": "listJobs",
+    "summary": "List background jobs (article-centric kinds only; requires write scope)",
+    "parameters": [
+     {
+      "name": "status",
+      "in": "query",
+      "schema": {
+       "type": "string",
+       "enum": [
+        "queued",
+        "running",
+        "done",
+        "failed",
+        "all"
+       ]
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "name": "cursor",
+      "in": "query",
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "401": {
+      "description": "Unauthorized"
+     }
+    },
+    "description": "Lists only the job kinds the API itself enqueues (publish_article, send_newsletter, crosspost, fetch_social_comments). Import/export jobs and their payloads \u2014 which can contain feed credentials or server paths \u2014 are never visible here. Payload objects are reduced to article_id, platform and requested_at. Requires the write scope."
+   }
+  },
+  "/jobs/{id}": {
+   "get": {
+    "operationId": "getJob",
+    "summary": "Get background job (article-centric kinds only; requires write scope)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "schema": {
+       "type": "integer"
+      },
+      "required": true
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Success"
+     },
+     "401": {
+      "description": "Unauthorized"
+     }
+    },
+    "description": "Jobs outside the API-visible kinds answer 404 exactly like missing ids. Requires the write scope."
+   }
+  }
+ },
+ "components": {
+  "securitySchemes": {
+   "bearerAuth": {
+    "type": "http",
+    "scheme": "bearer",
+    "bearerFormat": "rbl_<token>"
+   }
+  },
+  "schemas": {
+   "Error": {
+    "type": "object",
+    "properties": {
+     "error": {
+      "type": "object",
+      "properties": {
+       "code": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       },
+       "fields": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "string"
+        }
+       },
+       "hint": {
+        "type": "string"
+       },
+       "request_id": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   },
+   "TagWrite": {
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "properties": {
+     "name": {
+      "type": "string"
+     }
+    }
+   },
+   "ArticleWrite": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string"
+     },
+     "slug": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "draft",
+       "publish",
+       "schedule",
+       "trash",
+       "shared"
+      ]
+     },
+     "content_type": {
+      "type": "string",
+      "enum": [
+       "markdown",
+       "html"
+      ]
+     },
+     "content_markdown": {
+      "type": "string"
+     },
+     "content_html": {
+      "type": "string"
+     },
+     "description": {
+      "type": "string"
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "comment": {
+      "type": "boolean"
+     },
+     "meta": {
+      "type": "object",
+      "properties": {
+       "title": {
+        "type": "string"
+       },
+       "description": {
+        "type": "string"
+       },
+       "image": {
+        "type": "string"
+       }
+      }
+     },
+     "source": {
+      "type": "object",
+      "properties": {
+       "author": {
+        "type": "string"
+       },
+       "url": {
+        "type": "string"
+       },
+       "content": {
+        "type": "string"
+       }
+      }
+     },
+     "scheduled_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "crosspost": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "mastodon",
+        "twitter",
+        "bluesky",
+        "xiaohongshu"
+       ]
+      }
+     },
+     "send_newsletter": {
+      "type": "boolean"
+     },
+     "social_urls": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  }
+ }
+}
